@@ -183,15 +183,16 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 - viết `src/student_agent/workflow.py` và `ARCHITECTURE.md`;
 - tính các con số dự đoán ở mục 0 và soạn nội dung báo cáo này;
 - chạy các lần `fault=0.05`, `fault=0.2`, `final` và `day24 simulate`, đóng gói và kiểm tra bài;
-- viết code, test và README của bonus MCP Apps, chạy demo và chụp ảnh ở mục 6.
+- viết code, test và README của bonus MCP Apps, kiểm thử giao diện tự động và chụp ảnh ở mục 6.
 
 **Phần tôi trực tiếp làm:** chạy script khảo sát, lần chạy `dev` và lần chạy `fault=0`; chạy `ruff` và
-`day24 validate`; commit và push dự đoán trước khi chạy thí nghiệm.
+`day24 validate`; commit và push dự đoán trước khi chạy thí nghiệm; tự chạy demo MCP Apps.
 
 **Tài liệu dùng khi làm bài:** README, `docs/GUIDE.md`, `docs/mock-server.md`, `docs/resilience.md`,
 `RUBRIC.md` và `RULES.md` của repo.
 
-**Người đã trao đổi:** Không trao đổi với ai
+**Người đã trao đổi:** Không trao đổi với ai.
+
 ## 6. Bonus (nếu làm)
 
 **MCP Apps**, thư mục [`advanced/mcp_apps/`](../../advanced/mcp_apps/README.md). MCP server `case-review`
@@ -202,10 +203,12 @@ dấu case cần xem lại. Server chỉ đọc `outputs/` và `traces/`; cờ �
 - **Test:** `pytest advanced/mcp_apps -q`, 20 test PASS với client in-process. Các test kiểm metadata của
   tool, MIME của giao diện, ref không liên kết, `case_id` như `../secrets` và tính idempotent của
   `flag_case`.
-- **Demo:** chạy trong `basic-host` của repo ext-apps (commit `87bcdc8`) bằng trình duyệt Edge điều khiển
-  tự động, trên bản sao output của lần chạy `final`. Đã duyệt 3 case `L3A_MOCK_007`, `L3A_MOCK_022`,
-  `L3A_MOCK_005` và đánh dấu `L3A_MOCK_005` với lý do `RESPONSIBILITY_UNCLEAR`, đúng điểm không chắc ở mục
-  3.3. Bấm đánh dấu 2 lần chỉ tạo 1 dòng trong `flags.jsonl`.
+- **Demo:** tôi đã tự chạy server `case-review` cùng `basic-host` của repo ext-apps và mở giao diện duyệt
+  case trên trình duyệt.
+- **Kiểm thử tự động và ảnh chụp:** Claude Code điều khiển Edge trong cùng host (commit `87bcdc8`), trên bản
+  sao output của lần chạy `final`: duyệt 3 case `L3A_MOCK_007`, `L3A_MOCK_022`, `L3A_MOCK_005` và đánh dấu
+  `L3A_MOCK_005` với lý do `RESPONSIBILITY_UNCLEAR`, đúng điểm không chắc ở mục 3.3. Bấm đánh dấu 2 lần chỉ
+  tạo 1 dòng trong `flags.jsonl`. Hai ảnh dưới đây lấy từ lần này.
 
 `L3A_MOCK_005` sau khi được đánh dấu:
 
