@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Điều tra khiếu nại</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --text:#1d2733; --muted:#5d6b7a; --line:#dbe1e8;
+          --soft:#f3f6f9; --accent:#1f5fa8; --warn:#9a4a00; --ok:#1d6b43; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161b22; --text:#e6edf3; --muted:#9aa7b4;
+          --line:#313a45; --soft:#1f262f; --accent:#7db4f0; --warn:#f0a860; --ok:#6fcf9b; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui, sans-serif; }
+  main { display:grid; grid-template-columns:minmax(0, 1.7fr) minmax(0, 1fr); min-height:100vh; }
+  section { padding:20px; min-width:0; }
+  #chat { border-left:1px solid var(--line); display:flex; flex-direction:column;
+          position:sticky; top:0; height:100vh; }
+  h1 { font-size:18px; margin:0 0 12px; } h2 { font-size:14px; margin:20px 0 6px; }
+  .muted { color:var(--muted); } .warn { color:var(--warn); font-weight:600; } .ok { color:var(--ok); }
+  form { display:flex; gap:8px; }
+  input, button { font:inherit; padding:7px 10px; border-radius:6px; border:1px solid var(--line);
+                  background:var(--bg); color:var(--text); min-width:0; }
+  input { flex:1; }
+  button { background:var(--accent); border-color:var(--accent); color:var(--bg); cursor:pointer; }
+  button:disabled, input:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #output { margin-top:12px; padding:12px; background:var(--soft); border-radius:8px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:4px 10px 4px 0; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  code { font:12px ui-monospace, Consolas, monospace; overflow-wrap:anywhere; }
+  #messages { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-bottom:12px; }
+  .msg { padding:8px 12px; border-radius:8px; background:var(--soft); max-width:92%; overflow-wrap:anywhere; }
+  .msg.user { align-self:flex-end; background:var(--accent); color:var(--bg); }
+  @media (max-width:800px) { main { grid-template-columns:1fr; }
+    #chat { position:static; height:70vh; border-left:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main>
+  <section aria-label="Timeline điều tra">
+    <h1>Điều tra khiếu nại</h1>
+    <form id="case-form">
+      <input id="case-id" list="cases" placeholder="Mã case, ví dụ L3A_MOCK_005" aria-label="Mã case" required>
+      <datalist id="cases"></datalist>
+      <button>Điều tra</button>
+    </form>
+    <div id="output" role="status" class="muted">Chọn một case để bắt đầu.</div>
+    <h2>Lời gọi MCP</h2><div id="tools" class="scroll"></div>
+    <h2>Timeline</h2><div id="timeline" class="scroll"></div>
+  </section>
+  <section id="chat" aria-label="Hỏi về kết quả">
+    <h1>Hỏi về kết quả</h1>
+    <div id="messages" aria-live="polite"></div>
+    <form id="chat-form">
+      <input id="question" placeholder="Hoàn bao nhiêu? Ai chịu trách nhiệm?" aria-label="Câu hỏi" required>
+      <button>Gửi</button>
+    </form>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const threadId = crypto.randomUUID();
+const messages = [];              // AG-UI message history
+let state = null;                 // rebuilt from STATE_SNAPSHOT + STATE_DELTA
+let calls = new Map();            // toolCallId -> {name, args, result}
+let steps = new Set();            // steps that are still open
+let failure = "";                 // text of RUN_ERROR
+
+function el(tag, content, className) {   // text nodes only, never HTML strings
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  for (const part of [content].flat()) {
+    if (part !== null && part !== undefined) node.append(part instanceof Node ? part : String(part));
+  }
+  return node;
+}
+function table(headers, rows, empty) {
+  if (!rows.length) return el("p", empty, "muted");
+  return el("table", [el("thead", el("tr", headers.map((h) => el("th", h)))),
+    el("tbody", rows.map((row) => el("tr", row.map((cell) => el("td", cell)))))]);
+}
+
+// --- JSON Patch: the two operations the backend sends ---
+function applyPatch(ops) {
+  for (const { op, path, value } of ops) {
+    const keys = path.split("/").slice(1).map((k) => k.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const last = keys.pop();
+    const target = keys.reduce((node, key) => node[key], state);
+    if (op === "add" && Array.isArray(target)) target.splice(last === "-" ? target.length : Number(last), 0, value);
+    else if (op === "add" || op === "replace") target[last] = value;
+    else throw new Error(`JSON Patch chưa hỗ trợ: ${op}`);
+  }
+}
+
+const handlers = {
+  STATE_SNAPSHOT: (e) => { state = e.snapshot; calls = new Map(); },
+  STATE_DELTA: (e) => applyPatch(e.delta),
+  STEP_STARTED: (e) => steps.add(e.stepName),
+  STEP_FINISHED: (e) => steps.delete(e.stepName),
+  TOOL_CALL_START: (e) => calls.set(e.toolCallId, { name: e.toolCallName, args: "", result: null }),
+  TOOL_CALL_ARGS: (e) => { calls.get(e.toolCallId).args += e.delta; },
+  TOOL_CALL_RESULT: (e) => { calls.get(e.toolCallId).result = JSON.parse(e.content); },
+  TEXT_MESSAGE_START: (e) => messages.push({ id: e.messageId, role: "assistant", content: "" }),
+  TEXT_MESSAGE_CONTENT: (e) => { messages.find((m) => m.id === e.messageId).content += e.delta; },
+  RUN_ERROR: (e) => { failure = e.message; },
+};
+
+// --- SSE over fetch: EventSource cannot POST ---
+async function run(text) {
+  messages.push({ id: crypto.randomUUID(), role: "user", content: text });
+  failure = ""; steps = new Set();
+  setBusy(true); render();
+  let ended = false;
+  try {
+    const response = await fetch("/agent", {
+      method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({ threadId, runId: crypto.randomUUID(), messages, state: {}, tools: [],
+                             context: [], forwardedProps: {} }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop();                 // the last block may still be incomplete
+      for (const block of blocks) {
+        const event = JSON.parse(block.replace(/^data: /, ""));
+        handlers[event.type]?.(event);
+        ended ||= event.type === "RUN_FINISHED" || event.type === "RUN_ERROR";
+      }
+      render();
+    }
+    if (!ended) failure = "Mất kết nối trước khi chạy xong.";
+  } catch (error) {
+    failure = `Không chạy được: ${error.message}`;
+  }
+  setBusy(false); render();
+}
+
+function setBusy(busy) {
+  for (const node of document.querySelectorAll("button, input")) node.disabled = busy;
+}
+
+function renderOutput() {
+  const box = $("output");
+  box.className = failure ? "warn" : "";
+  if (failure) { box.textContent = failure; return; }
+  if (!state) { box.className = "muted"; return; }
+  if (!state.output) {
+    box.textContent = `${state.case_id}: đang chạy ${[...steps].join(", ") || "…"}`;
+    return;
+  }
+  const { assessment: a, financial_resolution: money } = state.output;
+  box.replaceChildren(el("b", `${state.case_id}: ${a.primary_issue}`),
+    el("div", `${a.case_status} · confidence ${a.confidence} · đề xuất hoàn ${money.recommended_refund_brl.toFixed(2)} BRL`));
+}
+
+function render() {
+  renderOutput();
+  const failed = state?.failed_attempts ?? [];
+  $("tools").replaceChildren(table(["Tool", "Lần thử lỗi", "Kết quả"], [...calls].map(([id, call]) => {
+    const errors = failed.filter((f) => f.tool_call_id === id);
+    const args = JSON.parse(call.args || "{}");
+    const r = call.result;
+    return [el("span", args.topic ? `${call.name} (${args.topic})` : call.name),
+      errors.length ? el("span", `${errors.length} (${errors[0].kind})`, "warn") : "0",
+      !r ? el("span", errors.length ? "đang thử lại…" : "đang gọi…", "muted")
+        : r.error ? el("span", `hỏng sau ${r.attempts} lần thử`, "warn")
+        : [el("code", r.evidence_ref), r.found ? null : el("span", " không tìm thấy", "muted")]];
+  }), "Chưa có lời gọi nào."));
+  $("timeline").replaceChildren(table(["Giờ (UTC)", "Actor", "Sự kiện", "Chi tiết"],
+    (state?.timeline ?? []).map((t) => [t.occurred_at.slice(11, 23), t.actor, t.event_type,
+      [t.target && `→ ${t.target}`, t.tool_name, t.decision_code].filter(Boolean).join(" · ")]),
+    "Chưa có sự kiện nào."));
+  $("messages").replaceChildren(...messages.map((m) => el("div", m.content, `msg ${m.role}`)));
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+$("case-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run($("case-id").value.trim());
+});
+$("chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = $("question").value.trim();
+  $("question").value = "";
+  if (text) await run(text);
+  $("question").focus();
+});
+fetch("/api/cases").then((r) => r.json()).then((ids) =>
+  $("cases").replaceChildren(...ids.map((id) => { const o = el("option"); o.value = id; return o; })));
+render();
+</script>
+</body>
+</html>

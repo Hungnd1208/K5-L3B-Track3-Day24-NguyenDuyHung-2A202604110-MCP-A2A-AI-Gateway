@@ -183,7 +183,8 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 - viết `src/student_agent/workflow.py` và `ARCHITECTURE.md`;
 - tính các con số dự đoán ở mục 0 và soạn nội dung báo cáo này;
 - chạy các lần `fault=0.05`, `fault=0.2`, `final` và `day24 simulate`, đóng gói và kiểm tra bài;
-- viết code, test và README của bonus MCP Apps, kiểm thử giao diện tự động và chụp ảnh ở mục 6.
+- viết code, test và README của hai bài bonus MCP Apps và AG-UI, kiểm thử giao diện tự động và chụp ảnh ở
+  mục 6.
 
 **Phần tôi trực tiếp làm:** chạy script khảo sát, lần chạy `dev` và lần chạy `fault=0`; chạy `ruff` và
 `day24 validate`; commit và push dự đoán trước khi chạy thí nghiệm; tự chạy demo MCP Apps.
@@ -195,7 +196,9 @@ Bài là **mô phỏng**. Với mỗi phần, nêu một hệ quả cụ thể c
 
 ## 6. Bonus (nếu làm)
 
-**MCP Apps**, thư mục [`advanced/mcp_apps/`](../../advanced/mcp_apps/README.md). MCP server `case-review`
+### 6.1 MCP Apps
+
+Thư mục [`advanced/mcp_apps/`](../../advanced/mcp_apps/README.md). MCP server `case-review`
 cho người vận hành xem kết luận, tiền hoàn, timeline và agent nào đã dùng từng `evidence_ref`, rồi đánh
 dấu case cần xem lại. Server chỉ đọc `outputs/` và `traces/`; cờ được ghi vào `review/flags.jsonl`.
 
@@ -218,4 +221,22 @@ dấu case cần xem lại. Server chỉ đọc `outputs/` và `traces/`; cờ �
 
 ![Giao diện duyệt case 022](../../advanced/mcp_apps/screenshots/review_022.png)
 
-Không làm bài AG-UI.
+### 6.2 AG-UI
+
+Thư mục [`advanced/ag_ui_app/`](../../advanced/ag_ui_app/README.md). Web app hai khung: timeline chạy chính
+`solve_case` và stream từng bước qua SSE; chat trả lời bằng luật, chỉ từ output vừa có. `solve_case` không
+bị sửa mà được bọc bằng các lớp quan sát. Trace của demo ghi vào `traces/agui-trace.jsonl`, không trộn vào
+trace nộp bài.
+
+- **Cách chạy:** xem README của thư mục.
+- **Test:** `pytest advanced/ag_ui_app -q`, 10 test PASS trên mock server in-process. Các test kiểm thứ tự
+  sự kiện, trạng thái dựng lại từ `STATE_SNAPSHOT` và `STATE_DELTA`, câu hỏi tiếp theo trong cùng
+  `threadId`, `RUN_ERROR` khi solver lỗi, và retry.
+- **Kiểm thử tự động và ảnh chụp:** Claude Code điều khiển Edge với mock server ở `--fault-rate 0.05`, lần
+  lượt điều tra `L3A_MOCK_005`, `L3A_MOCK_022`, `L3A_MOCK_003` và dừng ở case đầu tiên có retry. Ở
+  `L3A_MOCK_003`, `get_order` lỗi 1 lần, được thử lại và case vẫn hoàn tất. Khi tắt mock server, giao diện
+  hiện `ConnectError` thay vì treo.
+
+`L3A_MOCK_003`, có một lần thử lỗi ở `get_order`:
+
+![Timeline và chat AG-UI](../../advanced/ag_ui_app/screenshots/timeline_chat.png)
